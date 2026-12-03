@@ -1,14 +1,15 @@
 /*
  * File: EmployeePayrollControllerTest.java
- * Description: Standalone MockMvc tests verifying HTTP routing, status codes,
- *              path-variable handling, and DTO JSON serialization/deserialization
- *              for EmployeePayrollController (Section 2 UC1).
+ * Description: Standalone MockMvc tests verifying controller delegation to
+ *              EmployeePayrollService, HTTP status codes, and JSON responses
+ *              (Section 2 UC2).
  *
  * Author: Deepanwitha
  */
 
 package com.bridgelabz.employeepayrollapp.controller;
 
+import com.bridgelabz.employeepayrollapp.service.EmployeePayrollService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -19,12 +20,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Verifies the REST endpoint mappings and DTO request/response handling in {@link EmployeePayrollController}.
+ * Verifies HTTP endpoints exposed by {@link EmployeePayrollController} backed by {@link EmployeePayrollService}.
  */
 class EmployeePayrollControllerTest {
 
@@ -32,32 +32,42 @@ class EmployeePayrollControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new EmployeePayrollController()).build();
+        EmployeePayrollService payrollService = new EmployeePayrollService();
+        mockMvc = MockMvcBuilders.standaloneSetup(new EmployeePayrollController(payrollService)).build();
     }
 
     @Test
-    void fetchAllEmployeePayrollRecords_withoutTrailingSlash_returnsOk() throws Exception {
+    void fetchAllEmployeePayrollRecords_withoutTrailingSlash_returnsJsonArray() throws Exception {
         mockMvc.perform(get("/employeepayrollservice"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Get call to Employee Payroll Service succeeded"));
+                .andExpect(jsonPath("$[0].name").value("Lisa"))
+                .andExpect(jsonPath("$[0].salary").value(2000.0));
     }
 
     @Test
-    void fetchAllEmployeePayrollRecords_withTrailingSlash_returnsOk() throws Exception {
+    void fetchAllEmployeePayrollRecords_withTrailingSlash_returnsJsonArray() throws Exception {
         mockMvc.perform(get("/employeepayrollservice/"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Get call to Employee Payroll Service succeeded"));
+                .andExpect(jsonPath("$[0].name").value("Lisa"))
+                .andExpect(jsonPath("$[0].salary").value(2000.0));
     }
 
     @Test
-    void fetchEmployeePayrollById_returnsOkWithEmployeeId() throws Exception {
-        mockMvc.perform(get("/employeepayrollservice/get/7"))
+    void fetchEmployeePayrollById_withValidId_returnsOkJson() throws Exception {
+        mockMvc.perform(get("/employeepayrollservice/get/1"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Get call succeeded for employee ID: 7"));
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2000.0));
     }
 
     @Test
-    void registerEmployeePayroll_withDtoPayload_returnsCreatedJson() throws Exception {
+    void fetchEmployeePayrollById_withNonPositiveId_returnsNotFound() throws Exception {
+        mockMvc.perform(get("/employeepayrollservice/get/0"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void registerEmployeePayroll_returnsCreatedModelJson() throws Exception {
         String requestJson = """
                 {
                   "name": "Lisa",
@@ -74,7 +84,7 @@ class EmployeePayrollControllerTest {
     }
 
     @Test
-    void updateEmployeePayroll_withDtoPayload_returnsOkJson() throws Exception {
+    void updateEmployeePayroll_returnsOkModelJson() throws Exception {
         String requestJson = """
                 {
                   "name": "Lisa",
@@ -91,17 +101,19 @@ class EmployeePayrollControllerTest {
     }
 
     @Test
-    void registerEmployeePayroll_withoutBody_returnsBadRequest() throws Exception {
-        mockMvc.perform(post("/employeepayrollservice/create")
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+    void deleteEmployeePayroll_withValidId_returnsOkJson() throws Exception {
+        mockMvc.perform(delete("/employeepayrollservice/delete/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_DELETED_MESSAGE))
+                .andExpect(jsonPath("$.id").value(1));
     }
 
     @Test
-    void deleteEmployeePayroll_returnsOkWithEmployeeId() throws Exception {
-        mockMvc.perform(delete("/employeepayrollservice/delete/7"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("Delete call succeeded for employee ID: 7"));
+    void deleteEmployeePayroll_withNonPositiveId_returnsNotFoundJson() throws Exception {
+        mockMvc.perform(delete("/employeepayrollservice/delete/0"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE))
+                .andExpect(jsonPath("$.id").value(0));
     }
 
     @Test

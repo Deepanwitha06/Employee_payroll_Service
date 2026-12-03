@@ -1,9 +1,8 @@
 /*
  * File: EmployeePayrollController.java
- * Description: REST controller exposing the HTTP endpoints for the
- *              Employee Payroll Service under /employeepayrollservice.
- *              Integrates EmployeePayrollDTO request payloads for create
- *              and update endpoints (Section 2 UC1).
+ * Description: REST controller exposing employee payroll HTTP endpoints under
+ *              /employeepayrollservice and delegating business operations to
+ *              EmployeePayrollService via constructor injection (Section 2 UC2).
  *
  * Author: Deepanwitha
  */
@@ -11,6 +10,8 @@
 package com.bridgelabz.employeepayrollapp.controller;
 
 import com.bridgelabz.employeepayrollapp.dto.EmployeePayrollDTO;
+import com.bridgelabz.employeepayrollapp.model.EmployeePayrollModel;
+import com.bridgelabz.employeepayrollapp.service.EmployeePayrollService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Handles incoming HTTP requests for the {@code /employeepayrollservice} API.
  */
@@ -29,59 +33,86 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/employeepayrollservice")
 public class EmployeePayrollController {
 
+    private final EmployeePayrollService payrollService;
+
     /**
-     * Handles GET requests to the base payroll endpoint.
+     * Constructs the controller with its required payroll service dependency.
      *
-     * @return HTTP 200 OK with a confirmation message
+     * @param payrollService service handling payroll operations
+     */
+    public EmployeePayrollController(EmployeePayrollService payrollService) {
+        this.payrollService = payrollService;
+    }
+
+    /**
+     * Retrieves all employee payroll records.
+     *
+     * @return HTTP 200 OK with the list of payroll records
      */
     @GetMapping({"", "/"})
-    public ResponseEntity<String> fetchAllEmployeePayrollRecords() {
-        return ResponseEntity.ok("Get call to Employee Payroll Service succeeded");
+    public ResponseEntity<List<EmployeePayrollModel>> fetchAllEmployeePayrollRecords() {
+        return ResponseEntity.ok(payrollService.fetchAllPayrollRecords());
     }
 
     /**
-     * Handles GET requests targeting a specific employee payroll entry by ID.
+     * Retrieves an employee payroll record by its 1-based identifier.
      *
-     * @param employeeId identifier supplied in the request path
-     * @return HTTP 200 OK with a confirmation message referencing the ID
+     * @param employeeId 1-based employee identifier supplied in the path
+     * @return HTTP 200 OK with the matching record, or HTTP 404 Not Found
      */
     @GetMapping("/get/{id}")
-    public ResponseEntity<String> fetchEmployeePayrollById(@PathVariable("id") int employeeId) {
-        return ResponseEntity.ok("Get call succeeded for employee ID: " + employeeId);
+    public ResponseEntity<EmployeePayrollModel> fetchEmployeePayrollById(
+            @PathVariable("id") int employeeId) {
+        EmployeePayrollModel record = payrollService.findPayrollRecordById(employeeId);
+        if (record == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(record);
     }
 
     /**
-     * Handles POST requests to accept an employee payroll DTO payload.
+     * Registers a new employee payroll record from the incoming DTO payload.
      *
      * @param payrollRequest incoming employee payroll request payload
-     * @return HTTP 201 Created with the deserialized payroll payload
+     * @return HTTP 201 Created with the created payroll model
      */
     @PostMapping("/create")
-    public ResponseEntity<EmployeePayrollDTO> registerEmployeePayroll(
+    public ResponseEntity<EmployeePayrollModel> registerEmployeePayroll(
             @RequestBody EmployeePayrollDTO payrollRequest) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(payrollRequest);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(payrollService.createPayrollRecord(payrollRequest));
     }
 
     /**
-     * Handles PUT requests to accept an updated employee payroll DTO payload.
+     * Updates the primary employee payroll record using the incoming DTO payload.
      *
      * @param payrollRequest incoming updated employee payroll request payload
-     * @return HTTP 200 OK with the deserialized payroll payload
+     * @return HTTP 200 OK with the updated payroll model, or HTTP 404 Not Found
      */
     @PutMapping("/update")
-    public ResponseEntity<EmployeePayrollDTO> updateEmployeePayroll(
+    public ResponseEntity<EmployeePayrollModel> updateEmployeePayroll(
             @RequestBody EmployeePayrollDTO payrollRequest) {
-        return ResponseEntity.ok(payrollRequest);
+        EmployeePayrollModel updatedRecord = payrollService.updatePrimaryPayrollRecord(payrollRequest);
+        if (updatedRecord == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(updatedRecord);
     }
 
     /**
-     * Handles DELETE requests targeting a specific employee payroll entry by ID.
+     * Deletes an employee payroll record by its 1-based identifier.
      *
-     * @param employeeId identifier supplied in the request path
-     * @return HTTP 200 OK with a confirmation message referencing the ID
+     * @param employeeId 1-based employee identifier supplied in the path
+     * @return HTTP 200 OK on success, or HTTP 404 Not Found when the record does not exist
      */
     @DeleteMapping("/delete/{id}")
-    public ResponseEntity<String> deleteEmployeePayroll(@PathVariable("id") int employeeId) {
-        return ResponseEntity.ok("Delete call succeeded for employee ID: " + employeeId);
+    public ResponseEntity<Map<String, Object>> deleteEmployeePayroll(
+            @PathVariable("id") int employeeId) {
+        Map<String, Object> response = payrollService.removePayrollRecordById(employeeId);
+        if (EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE
+                .equals(response.get(EmployeePayrollService.MESSAGE_KEY))) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+        }
+        return ResponseEntity.ok(response);
     }
 }
