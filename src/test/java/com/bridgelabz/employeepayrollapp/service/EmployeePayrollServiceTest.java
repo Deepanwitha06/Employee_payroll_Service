@@ -1,7 +1,8 @@
 /*
  * File: EmployeePayrollServiceTest.java
- * Description: Unit tests for EmployeePayrollService verifying DTO-to-Model
- *              mapping and service-layer method contracts (Section 2 UC2).
+ * Description: Unit and edge-case tests for EmployeePayrollService verifying
+ *              in-memory CRUD operations, 1-based ID resolution, primary record
+ *              updates, and invalid ID handling (Section 2 UC3).
  *
  * Author: Deepanwitha
  */
@@ -17,12 +18,12 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies business operations exposed by {@link EmployeePayrollService}.
+ * Verifies in-memory payroll CRUD behavior of {@link EmployeePayrollService}.
  */
 class EmployeePayrollServiceTest {
 
@@ -34,71 +35,99 @@ class EmployeePayrollServiceTest {
     }
 
     @Test
-    void fetchAllPayrollRecords_returnsDefaultPayrollEntries() {
+    void fetchAllPayrollRecords_initiallyEmpty() {
         List<EmployeePayrollModel> records = payrollService.fetchAllPayrollRecords();
 
-        assertFalse(records.isEmpty());
-        assertEquals("Lisa", records.get(0).getName());
-        assertEquals(2000.0, records.get(0).getSalary());
+        assertTrue(records.isEmpty());
     }
 
     @Test
-    void findPayrollRecordById_withPositiveId_returnsPayrollModel() {
-        EmployeePayrollModel record = payrollService.findPayrollRecordById(1);
+    void createPayrollRecord_appendsRecordsInOrder() {
+        EmployeePayrollModel first = payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+        EmployeePayrollModel second = payrollService.createPayrollRecord(new EmployeePayrollDTO("Mark", 3500.0));
 
-        assertNotNull(record);
-        assertEquals("Lisa", record.getName());
-        assertEquals(2000.0, record.getSalary());
+        List<EmployeePayrollModel> records = payrollService.fetchAllPayrollRecords();
+        assertEquals(2, records.size());
+        assertEquals("Lisa", first.getName());
+        assertEquals(2000.0, first.getSalary());
+        assertEquals("Mark", second.getName());
+        assertEquals(3500.0, second.getSalary());
     }
 
     @Test
-    void findPayrollRecordById_withNonPositiveId_returnsNull() {
+    void findPayrollRecordById_usesOneBasedPosition() {
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Mark", 3500.0));
+
+        EmployeePayrollModel first = payrollService.findPayrollRecordById(1);
+        EmployeePayrollModel second = payrollService.findPayrollRecordById(2);
+
+        assertNotNull(first);
+        assertEquals("Lisa", first.getName());
+        assertNotNull(second);
+        assertEquals("Mark", second.getName());
+    }
+
+    @Test
+    void findPayrollRecordById_withOutOfBoundsOrNonPositiveId_returnsNull() {
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+
         assertNull(payrollService.findPayrollRecordById(0));
-        assertNull(payrollService.findPayrollRecordById(-3));
+        assertNull(payrollService.findPayrollRecordById(-1));
+        assertNull(payrollService.findPayrollRecordById(2));
     }
 
     @Test
-    void createPayrollRecord_mapsDtoToModel() {
-        EmployeePayrollDTO request = new EmployeePayrollDTO("Mark", 3200.0);
+    void updatePrimaryPayrollRecord_whenNonEmpty_updatesFirstRecord() {
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Mark", 3500.0));
 
-        EmployeePayrollModel created = payrollService.createPayrollRecord(request);
-
-        assertNotNull(created);
-        assertEquals("Mark", created.getName());
-        assertEquals(3200.0, created.getSalary());
-    }
-
-    @Test
-    void updatePrimaryPayrollRecord_mapsUpdatedDtoToModel() {
-        EmployeePayrollDTO request = new EmployeePayrollDTO("Lisa", 2500.0);
-
-        EmployeePayrollModel updated = payrollService.updatePrimaryPayrollRecord(request);
+        EmployeePayrollModel updated = payrollService.updatePrimaryPayrollRecord(
+                new EmployeePayrollDTO("Lisa", 2500.0));
 
         assertNotNull(updated);
         assertEquals("Lisa", updated.getName());
         assertEquals(2500.0, updated.getSalary());
+        assertEquals(2500.0, payrollService.findPayrollRecordById(1).getSalary());
+        assertEquals("Mark", payrollService.findPayrollRecordById(2).getName());
     }
 
     @Test
-    void updatePrimaryPayrollRecord_withNullRequest_returnsNull() {
-        assertNull(payrollService.updatePrimaryPayrollRecord(null));
+    void updatePrimaryPayrollRecord_whenEmpty_returnsNull() {
+        EmployeePayrollModel updated = payrollService.updatePrimaryPayrollRecord(
+                new EmployeePayrollDTO("Lisa", 2500.0));
+
+        assertNull(updated);
+        assertTrue(payrollService.fetchAllPayrollRecords().isEmpty());
     }
 
     @Test
-    void removePayrollRecordById_withPositiveId_returnsDeletedResponse() {
+    void removePayrollRecordById_withValidId_deletesRecordAndReturnsSuccess() {
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Mark", 3500.0));
+
         Map<String, Object> response = payrollService.removePayrollRecordById(1);
 
         assertEquals(EmployeePayrollService.EMPLOYEE_DELETED_MESSAGE,
                 response.get(EmployeePayrollService.MESSAGE_KEY));
         assertEquals(1, response.get(EmployeePayrollService.ID_KEY));
+        assertEquals(1, payrollService.fetchAllPayrollRecords().size());
+        assertEquals("Mark", payrollService.findPayrollRecordById(1).getName());
     }
 
     @Test
-    void removePayrollRecordById_withNonPositiveId_returnsNotFoundResponse() {
-        Map<String, Object> response = payrollService.removePayrollRecordById(0);
+    void removePayrollRecordById_withInvalidId_returnsNotFoundAndPreservesRecords() {
+        payrollService.createPayrollRecord(new EmployeePayrollDTO("Lisa", 2000.0));
+
+        Map<String, Object> zeroResponse = payrollService.removePayrollRecordById(0);
+        Map<String, Object> outOfBoundsResponse = payrollService.removePayrollRecordById(5);
 
         assertEquals(EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE,
-                response.get(EmployeePayrollService.MESSAGE_KEY));
-        assertEquals(0, response.get(EmployeePayrollService.ID_KEY));
+                zeroResponse.get(EmployeePayrollService.MESSAGE_KEY));
+        assertEquals(0, zeroResponse.get(EmployeePayrollService.ID_KEY));
+        assertEquals(EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE,
+                outOfBoundsResponse.get(EmployeePayrollService.MESSAGE_KEY));
+        assertEquals(5, outOfBoundsResponse.get(EmployeePayrollService.ID_KEY));
+        assertEquals(1, payrollService.fetchAllPayrollRecords().size());
     }
 }
