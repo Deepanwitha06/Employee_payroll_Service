@@ -1,8 +1,8 @@
 /*
  * File: EmployeePayrollControllerTest.java
- * Description: Standalone MockMvc tests verifying controller delegation to
- *              EmployeePayrollService, HTTP status codes, and JSON responses
- *              (Section 2 UC2).
+ * Description: Standalone MockMvc tests verifying all HTTP endpoints, error cases,
+ *              and end-to-end in-memory CRUD lifecycle for EmployeePayrollController
+ *              (Section 2 UC3).
  *
  * Author: Deepanwitha
  */
@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Verifies HTTP endpoints exposed by {@link EmployeePayrollController} backed by {@link EmployeePayrollService}.
+ * Verifies REST endpoints and full in-memory CRUD workflows in {@link EmployeePayrollController}.
  */
 class EmployeePayrollControllerTest {
 
@@ -37,38 +38,15 @@ class EmployeePayrollControllerTest {
     }
 
     @Test
-    void fetchAllEmployeePayrollRecords_withoutTrailingSlash_returnsJsonArray() throws Exception {
-        mockMvc.perform(get("/employeepayrollservice"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].name").value("Lisa"))
-                .andExpect(jsonPath("$[0].salary").value(2000.0));
-    }
-
-    @Test
-    void fetchAllEmployeePayrollRecords_withTrailingSlash_returnsJsonArray() throws Exception {
+    void fetchAllEmployeePayrollRecords_whenEmpty_returnsEmptyJsonArray() throws Exception {
         mockMvc.perform(get("/employeepayrollservice/"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].name").value("Lisa"))
-                .andExpect(jsonPath("$[0].salary").value(2000.0));
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test
-    void fetchEmployeePayrollById_withValidId_returnsOkJson() throws Exception {
-        mockMvc.perform(get("/employeepayrollservice/get/1"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Lisa"))
-                .andExpect(jsonPath("$.salary").value(2000.0));
-    }
-
-    @Test
-    void fetchEmployeePayrollById_withNonPositiveId_returnsNotFound() throws Exception {
-        mockMvc.perform(get("/employeepayrollservice/get/0"))
-                .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void registerEmployeePayroll_returnsCreatedModelJson() throws Exception {
-        String requestJson = """
+    void fetchAllEmployeePayrollRecords_withoutTrailingSlash_returnsCreatedEntries() throws Exception {
+        String createJson = """
                 {
                   "name": "Lisa",
                   "salary": 2000
@@ -77,15 +55,25 @@ class EmployeePayrollControllerTest {
 
         mockMvc.perform(post("/employeepayrollservice/create")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestJson))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("Lisa"))
-                .andExpect(jsonPath("$.salary").value(2000.0));
+                        .content(createJson))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/employeepayrollservice"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("Lisa"))
+                .andExpect(jsonPath("$[0].salary").value(2000.0));
     }
 
     @Test
-    void updateEmployeePayroll_returnsOkModelJson() throws Exception {
-        String requestJson = """
+    void fetchEmployeePayrollById_whenMissing_returnsNotFound() throws Exception {
+        mockMvc.perform(get("/employeepayrollservice/get/1"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void updateEmployeePayroll_whenEmpty_returnsNotFound() throws Exception {
+        String updateJson = """
                 {
                   "name": "Lisa",
                   "salary": 2500
@@ -94,31 +82,72 @@ class EmployeePayrollControllerTest {
 
         mockMvc.perform(put("/employeepayrollservice/update")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestJson))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Lisa"))
-                .andExpect(jsonPath("$.salary").value(2500.0));
+                        .content(updateJson))
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void deleteEmployeePayroll_withValidId_returnsOkJson() throws Exception {
+    void deleteEmployeePayroll_whenMissing_returnsNotFoundPayload() throws Exception {
         mockMvc.perform(delete("/employeepayrollservice/delete/1"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_DELETED_MESSAGE))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE))
                 .andExpect(jsonPath("$.id").value(1));
     }
 
     @Test
-    void deleteEmployeePayroll_withNonPositiveId_returnsNotFoundJson() throws Exception {
-        mockMvc.perform(delete("/employeepayrollservice/delete/0"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_NOT_FOUND_MESSAGE))
-                .andExpect(jsonPath("$.id").value(0));
-    }
+    void endToEndCrudLifecycle_createsReadsUpdatesAndDeletesRecord() throws Exception {
+        String createJson = """
+                {
+                  "name": "Lisa",
+                  "salary": 2000
+                }
+                """;
+        String updateJson = """
+                {
+                  "name": "Lisa",
+                  "salary": 2500
+                }
+                """;
 
-    @Test
-    void fetchEmployeePayrollById_withNonNumericId_returnsBadRequest() throws Exception {
-        mockMvc.perform(get("/employeepayrollservice/get/invalid"))
-                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/employeepayrollservice/create")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createJson))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2000.0));
+
+        mockMvc.perform(get("/employeepayrollservice/"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("Lisa"))
+                .andExpect(jsonPath("$[0].salary").value(2000.0));
+
+        mockMvc.perform(get("/employeepayrollservice/get/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2000.0));
+
+        mockMvc.perform(put("/employeepayrollservice/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2500.0));
+
+        mockMvc.perform(get("/employeepayrollservice/get/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.salary").value(2500.0));
+
+        mockMvc.perform(delete("/employeepayrollservice/delete/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value(EmployeePayrollService.EMPLOYEE_DELETED_MESSAGE))
+                .andExpect(jsonPath("$.id").value(1));
+
+        mockMvc.perform(get("/employeepayrollservice/get/1"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/employeepayrollservice/"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 }

@@ -1,8 +1,8 @@
 /*
  * File: EmployeePayrollService.java
- * Description: Service layer encapsulating employee payroll business operations,
- *              DTO-to-Model conversion, and standardized response constants
- *              (Section 2 UC2, prior to in-memory list persistence).
+ * Description: Service layer maintaining employee payroll records in an
+ *              in-memory List, resolving 1-based IDs, mapping DTO payloads
+ *              to domain models, and executing full CRUD operations (Section 2 UC3).
  *
  * Author: Deepanwitha
  */
@@ -13,12 +13,14 @@ import com.bridgelabz.employeepayrollapp.dto.EmployeePayrollDTO;
 import com.bridgelabz.employeepayrollapp.model.EmployeePayrollModel;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Provides business operations for managing employee payroll data.
+ * Manages employee payroll records in memory and provides CRUD operations.
  */
 @Service
 public class EmployeePayrollService {
@@ -28,68 +30,85 @@ public class EmployeePayrollService {
     public static final String EMPLOYEE_NOT_FOUND_MESSAGE = "Employee not found";
     public static final String EMPLOYEE_DELETED_MESSAGE = "Employee deleted successfully";
 
-    private static final String DEFAULT_EMPLOYEE_NAME = "Lisa";
-    private static final double DEFAULT_EMPLOYEE_SALARY = 2000.0;
+    private final List<EmployeePayrollModel> payrollRecords = new ArrayList<>();
 
     /**
-     * Returns all employee payroll records handled by the service layer.
+     * Returns an unmodifiable view of all stored employee payroll records.
      *
-     * @return list of employee payroll models
+     * @return list of stored employee payroll models
      */
     public List<EmployeePayrollModel> fetchAllPayrollRecords() {
-        return List.of(new EmployeePayrollModel(DEFAULT_EMPLOYEE_NAME, DEFAULT_EMPLOYEE_SALARY));
+        return Collections.unmodifiableList(payrollRecords);
     }
 
     /**
-     * Looks up a payroll record by its 1-based employee identifier.
+     * Looks up a payroll record by its 1-based position in memory.
      *
      * @param employeeId 1-based employee identifier
-     * @return matching payroll model, or {@code null} when the ID is non-positive
+     * @return matching payroll model, or {@code null} when the ID is out of range
      */
     public EmployeePayrollModel findPayrollRecordById(int employeeId) {
-        if (employeeId <= 0) {
+        int recordIndex = resolveRecordIndex(employeeId);
+        if (recordIndex < 0) {
             return null;
         }
-        return new EmployeePayrollModel(DEFAULT_EMPLOYEE_NAME, DEFAULT_EMPLOYEE_SALARY);
+        return payrollRecords.get(recordIndex);
     }
 
     /**
-     * Converts an incoming payroll DTO into a domain model.
+     * Maps an incoming DTO to a new payroll model and appends it to memory.
      *
      * @param payrollRequest incoming employee payroll payload
-     * @return mapped payroll model
+     * @return newly created payroll model
      */
     public EmployeePayrollModel createPayrollRecord(EmployeePayrollDTO payrollRequest) {
-        return mapRequestToModel(payrollRequest);
+        EmployeePayrollModel createdRecord = mapRequestToModel(payrollRequest);
+        payrollRecords.add(createdRecord);
+        return createdRecord;
     }
 
     /**
-     * Converts an incoming update DTO into a domain model.
+     * Updates the primary (first) payroll record when the in-memory store is non-empty.
      *
      * @param payrollRequest incoming updated employee payroll payload
-     * @return mapped payroll model, or {@code null} if {@code payrollRequest} is null
+     * @return updated payroll model, or {@code null} when no records exist
      */
     public EmployeePayrollModel updatePrimaryPayrollRecord(EmployeePayrollDTO payrollRequest) {
-        if (payrollRequest == null) {
+        if (payrollRequest == null || payrollRecords.isEmpty()) {
             return null;
         }
-        return mapRequestToModel(payrollRequest);
+        EmployeePayrollModel updatedRecord = mapRequestToModel(payrollRequest);
+        payrollRecords.set(0, updatedRecord);
+        return updatedRecord;
     }
 
     /**
-     * Produces a deletion status payload for the supplied employee ID.
+     * Removes a payroll record by its 1-based identifier and returns a status payload.
      *
      * @param employeeId 1-based employee identifier
      * @return response map containing status message and employee ID
      */
     public Map<String, Object> removePayrollRecordById(int employeeId) {
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put(
-                MESSAGE_KEY,
-                employeeId > 0 ? EMPLOYEE_DELETED_MESSAGE : EMPLOYEE_NOT_FOUND_MESSAGE
-        );
+        int recordIndex = resolveRecordIndex(employeeId);
+        if (recordIndex < 0) {
+            response.put(MESSAGE_KEY, EMPLOYEE_NOT_FOUND_MESSAGE);
+            response.put(ID_KEY, employeeId);
+            return response;
+        }
+
+        payrollRecords.remove(recordIndex);
+        response.put(MESSAGE_KEY, EMPLOYEE_DELETED_MESSAGE);
         response.put(ID_KEY, employeeId);
         return response;
+    }
+
+    private int resolveRecordIndex(int employeeId) {
+        int zeroBasedIndex = employeeId - 1;
+        if (zeroBasedIndex < 0 || zeroBasedIndex >= payrollRecords.size()) {
+            return -1;
+        }
+        return zeroBasedIndex;
     }
 
     private EmployeePayrollModel mapRequestToModel(EmployeePayrollDTO payrollRequest) {
