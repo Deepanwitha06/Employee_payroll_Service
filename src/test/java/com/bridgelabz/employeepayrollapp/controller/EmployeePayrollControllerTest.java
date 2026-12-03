@@ -1,7 +1,8 @@
 /*
  * File: EmployeePayrollControllerTest.java
  * Description: Standalone MockMvc tests verifying HTTP routing, status codes,
- *              and path-variable handling for EmployeePayrollController (Section 1 UC2).
+ *              path-variable handling, and DTO JSON serialization/deserialization
+ *              for EmployeePayrollController (Section 2 UC1).
  *
  * Author: Deepanwitha
  */
@@ -19,10 +20,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Verifies the REST endpoint mappings exposed by {@link EmployeePayrollController}.
+ * Verifies the REST endpoint mappings and DTO request/response handling in {@link EmployeePayrollController}.
  */
 class EmployeePayrollControllerTest {
 
@@ -55,19 +57,44 @@ class EmployeePayrollControllerTest {
     }
 
     @Test
-    void registerEmployeePayroll_returnsCreated() throws Exception {
+    void registerEmployeePayroll_withDtoPayload_returnsCreatedJson() throws Exception {
+        String requestJson = """
+                {
+                  "name": "Lisa",
+                  "salary": 2000
+                }
+                """;
+
         mockMvc.perform(post("/employeepayrollservice/create")
-                        .contentType(MediaType.APPLICATION_JSON))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
                 .andExpect(status().isCreated())
-                .andExpect(content().string("Post call to create employee payroll succeeded"));
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2000.0));
     }
 
     @Test
-    void updateEmployeePayroll_returnsOk() throws Exception {
+    void updateEmployeePayroll_withDtoPayload_returnsOkJson() throws Exception {
+        String requestJson = """
+                {
+                  "name": "Lisa",
+                  "salary": 2500
+                }
+                """;
+
         mockMvc.perform(put("/employeepayrollservice/update")
-                        .contentType(MediaType.APPLICATION_JSON))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Put call to update employee payroll succeeded"));
+                .andExpect(jsonPath("$.name").value("Lisa"))
+                .andExpect(jsonPath("$.salary").value(2500.0));
+    }
+
+    @Test
+    void registerEmployeePayroll_withoutBody_returnsBadRequest() throws Exception {
+        mockMvc.perform(post("/employeepayrollservice/create")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
